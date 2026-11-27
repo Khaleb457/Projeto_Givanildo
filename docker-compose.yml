@@ -1,0 +1,72 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: givanildo_nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - givanildo_net
+
+  app:
+    build: .
+    container_name: givanildo_app
+    volumes:
+      - .:/var/www/html
+    environment:
+      DB_HOST: db
+      DB_NAME: givanildo
+      DB_USER: root
+      DB_PASS: root
+      BASE_URL: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - givanildo_net
+
+  db:
+    image: mariadb:10.11
+    container_name: givanildo_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: givanildo
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./Docs/Data/givanildo.sql:/docker-entrypoint-initdb.d/givanildo.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - givanildo_net
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: givanildo_pma
+    environment:
+      PMA_HOST: db
+      PMA_USER: root
+      PMA_PASSWORD: root
+    ports:
+      - "8081:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - givanildo_net
+
+volumes:
+  db_data:
+
+networks:
+  givanildo_net:
+    driver: bridge

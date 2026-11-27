@@ -1,187 +1,235 @@
 <?php
-    // --- 1. INCLUSÕES E CONFIGURAÇÃO ---
-    // Inicia a sessão (se já não estiver iniciada em outro lugar)
-
-    
-    require_once __DIR__ . '/view/partials/header.php'; // Contém BASE_URL e CSS
+    require_once __DIR__ . '/view/partials/header.php';
     require_once __DIR__ . '/view/partials/sidebar.php';
-    require_once __DIR__ . '/utils/SecurityGuard.php';  // Garante que o usuário está logado
-    require_once __DIR__ . '/model/CategoriaModel.php'; // Para o modal
-    require_once __DIR__ . '/model/TarefaModel.php';    // Para listar tarefas
+    require_once __DIR__ . '/utils/SecurityGuard.php';
+    require_once __DIR__ . '/model/CategoriaModel.php';
+    require_once __DIR__ . '/model/TarefaModel.php';
 
-    // =======================================================================
-    // [CORREÇÃO AQUI]: LER O NOME DIRETAMENTE DO ARRAY DA SESSÃO ATUALIZADA
-    // Puxa o array do usuário logado da sessão
-    $usuarioLogado = $_SESSION['usuario'] ?? []; 
-
-    // Define $nomeUsuario lendo o campo 'CLI_NOME' (ou a chave correta do seu DB)
-    // Se a sessão estiver vazia, usa 'Usuário' como fallback.
+    $usuarioLogado = $_SESSION['usuario'] ?? [];
     $nomeUsuario = $usuarioLogado['CLI_NOME'] ?? 'Usuário';
-    // =======================================================================
 
-    // Busca categorias para o modal (você já tinha isso)
     $categoriaModel = new CategoriaModel();
     $listaCategorias = $categoriaModel->listarTodos();
-    
-    // --- 2. LÓGICA DE BUSCA E SEPARAÇÃO DE TAREFAS ---
-    
-    // Pega o ID do usuário logado (pela sessão)
-    // Manter a chamada SessionController::getIdUsuario() é OK, pois o ID não muda.
+
     $cliente_id = SessionController::getIdUsuario();
 
-    // Busca todas as tarefas do cliente no banco
     $tarefaModel = new TarefaModel();
     $todasAsTarefas = $tarefaModel->listarPorCliente($cliente_id);
 
-    // Prepara os arrays para as colunas
     $tarefas_pendentes = [];
     $tarefas_atrasadas = [];
-    $hoje = new DateTime('today'); // Pega a data de hoje (à meia-noite)
+    $hoje = new DateTime('today');
 
-    // Separa as tarefas
     foreach ($todasAsTarefas as $tarefa) {
-        
-        // Ignora tarefas que já foram finalizadas
         if ($tarefa['TAREFA_FINALIZADA'] == 1) {
             continue;
         }
 
         $dataFim = new DateTime($tarefa['TAREFA_DATA_FIM']);
-        $dataInicio = new DateTime($tarefa['TAREFA_DATA_INICIO']);
 
-        // Compara a data de término com hoje
-        if ($dataFim < $hoje)  {
-            // Se a data de término for anterior a hoje, está atrasada
+        if ($dataFim < $hoje) {
             $tarefas_atrasadas[] = $tarefa;
         } else {
-            // Senão, está pendente
-            $tarefas_pendentes[] = $tarefa;
-            // Verifica se a tarefa é de hoje (opcional, para destaque)
             if ($dataFim->format('Y-m-d') === $hoje->format('Y-m-d')) {
-                // Tarefa para hoje
                 $tarefa['hoje'] = true;
             }
+            $tarefas_pendentes[] = $tarefa;
         }
     }
+
+    $qtdPendentes = count($tarefas_pendentes);
+    $qtdAtrasadas = count($tarefas_atrasadas);
+    $qtdTotal = $qtdPendentes + $qtdAtrasadas;
 ?>
-        
+
+    <div class="dashboard-wrapper">
         <div class="header-content-wrapper">
             <div class="welcome-message">
-                <h1>
-                    Seja Bem-Vindo(a) À Sua Agenda, 
-                    <?php echo htmlspecialchars(ucwords($nomeUsuario)); ?>!
-                </h1>
+                <span class="welcome-subtitle">Painel de Produtividade</span>
+                <h1>Olá, <?= htmlspecialchars(ucwords($nomeUsuario)) ?>!</h1>
+                <p>Organize suas entregas, acompanhe prazos e mantenha suas tarefas em dia.</p>
+            </div>
+
+            <div class="dashboard-actions">
+                <button type="button" class="btn-action btn-secondary-action" id="openCategoryModalBtn">
+                    <i class="fas fa-folder-plus"></i> Nova Categoria
+                </button>
+                <button type="button" class="btn-action btn-primary-action" id="openTaskModalBtn">
+                    <i class="fas fa-plus"></i> Nova Tarefa
+                </button>
             </div>
         </div>
-        
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-icon indigo"><i class="fas fa-list-check"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value"><?= $qtdPendentes ?></span>
+                    <span class="stat-label">Tarefas Pendentes</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon danger"><i class="fas fa-exclamation-triangle"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value"><?= $qtdAtrasadas ?></span>
+                    <span class="stat-label">Em Atraso</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon emerald"><i class="fas fa-layer-group"></i></div>
+                <div class="stat-info">
+                    <span class="stat-value"><?= $qtdTotal ?></span>
+                    <span class="stat-label">Total Ativas</span>
+                </div>
+            </div>
+        </div>
+
         <div class="main-container">
-
-        <div class="card-column tarefas">
-            <h2 class="column-title">Tarefas</h2>
-            <hr class="title-divider">
-
-            <?php foreach ($tarefas_pendentes as $tarefa): ?>
-                <div class="task-item">
-                    <div class="task-info">
-                        <span class="task-status-circle"></span>
-                        <div class="task-details">
-                            <p class="task-title"><?php echo htmlspecialchars($tarefa['TAREFA_TITULO']); ?></p>
-                            <span class="task-category"><?php echo htmlspecialchars($tarefa['CATE_DESCRICAO'] ?? 'Sem Categoria'); ?></span>
-                            <span class="task-date">
-                                <i class="far fa-calendar-alt"></i>
-                                <?php echo (new DateTime($tarefa['TAREFA_DATA_FIM']))->format('d/m/y'); ?>
-                            </span>
-                        </div>
+            <!-- COLUNA: TAREFAS PENDENTES -->
+            <div class="card-column tarefas">
+                <div class="column-header">
+                    <div class="column-title-group">
+                        <span class="column-icon pending"><i class="fas fa-clock"></i></span>
+                        <h2 class="column-title">Tarefas Pendentes</h2>
                     </div>
-                    <div class="task-actions">
-                        <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="complete-form">
-                        <input type="hidden" name="action" value="complete"> <input type="hidden" name="tarefa_id" value="<?php echo $tarefa['TAREFA_ID']; ?>">
-                        <button type="submit" class="complete-btn-submit" title="Finalizar Tarefa">
-                            <i class="fas fa-check-circle complete-icon"></i>
-                        </button>
-                    </form>
-                        
-                        <i class="fas fa-pencil-alt edit-icon edit-task-btn"
-                            data-id="<?php echo $tarefa['TAREFA_ID']; ?>"
-                            data-titulo="<?php echo htmlspecialchars($tarefa['TAREFA_TITULO']); ?>"
-                            data-descricao="<?php echo htmlspecialchars($tarefa['TAREFA_DESCRICAO']); ?>"
-                            data-categoria="<?php echo $tarefa['TAREFA_CATEGORIA']; ?>"
-                            data-datainicio="<?php echo substr($tarefa['TAREFA_DATA_INICIO'], 0, 10); ?>"
-                            data-datafim="<?php echo substr($tarefa['TAREFA_DATA_FIM'], 0, 10); ?>">                         </i>
-                        
-                        <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="delete-form">
-                            <input type="hidden" name="action" value="delete">
-                            <input type="hidden" name="tarefa_id" value="<?php echo $tarefa['TAREFA_ID']; ?>">
-                            <button type="submit" class="delete-btn-submit">
-                                <i class="fas fa-times delete-icon"></i>
-                            </button>
-                        </form>
-                    </div>
+                    <span class="column-badge pending"><?= $qtdPendentes ?></span>
                 </div>
-            <?php endforeach; ?>
-            
-            <?php if (empty($tarefas_pendentes)): ?>
-                <p class="empty-list-message">Sem tarefas pendentes!</p>
-            <?php endif; ?>
 
-            <div class="add-options">
-                <p class="add-item" id="openCategoryModalBtn"><i class="fas fa-plus"></i> Categoria</p>
-                <p class="add-item" id="openTaskModalBtn"><i class="fas fa-plus"></i> Tarefas</p>
+                <div class="task-list">
+                    <?php foreach ($tarefas_pendentes as $tarefa): ?>
+                        <div class="task-item">
+                            <div class="task-info">
+                                <span class="task-status-circle <?= !empty($tarefa['hoje']) ? 'today' : '' ?>"></span>
+                                <div class="task-details">
+                                    <p class="task-title"><?= htmlspecialchars($tarefa['TAREFA_TITULO']) ?></p>
+                                    <div class="task-meta">
+                                        <span class="task-category">
+                                            <i class="fas fa-tag"></i>
+                                            <?= htmlspecialchars($tarefa['CATE_DESCRICAO'] ?? 'Sem Categoria') ?>
+                                        </span>
+                                        <span class="task-date <?= !empty($tarefa['hoje']) ? 'is-today' : '' ?>">
+                                            <i class="far fa-calendar-alt"></i>
+                                            <?= !empty($tarefa['hoje']) ? 'Hoje' : (new DateTime($tarefa['TAREFA_DATA_FIM']))->format('d/m/Y') ?>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="task-actions">
+                                <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="complete-form">
+                                    <input type="hidden" name="action" value="complete">
+                                    <input type="hidden" name="tarefa_id" value="<?= $tarefa['TAREFA_ID'] ?>">
+                                    <button type="submit" class="action-icon-btn complete-btn-submit" title="Finalizar Tarefa">
+                                        <i class="fas fa-check complete-icon"></i>
+                                    </button>
+                                </form>
+
+                                <button type="button" class="action-icon-btn edit-btn-wrapper edit-task-btn"
+                                    title="Editar Tarefa"
+                                    data-id="<?= $tarefa['TAREFA_ID'] ?>"
+                                    data-titulo="<?= htmlspecialchars($tarefa['TAREFA_TITULO']) ?>"
+                                    data-descricao="<?= htmlspecialchars($tarefa['TAREFA_DESCRICAO']) ?>"
+                                    data-categoria="<?= $tarefa['TAREFA_CATEGORIA'] ?>"
+                                    data-datainicio="<?= substr($tarefa['TAREFA_DATA_INICIO'], 0, 10) ?>"
+                                    data-datafim="<?= substr($tarefa['TAREFA_DATA_FIM'], 0, 10) ?>">
+                                    <i class="fas fa-pen edit-icon"></i>
+                                </button>
+
+                                <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="delete-form">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="tarefa_id" value="<?= $tarefa['TAREFA_ID'] ?>">
+                                    <button type="submit" class="action-icon-btn delete-btn-submit" title="Excluir Tarefa">
+                                        <i class="fas fa-trash-alt delete-icon"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+
+                    <?php if (empty($tarefas_pendentes)): ?>
+                        <div class="empty-list-message">
+                            <i class="far fa-smile-beam"></i>
+                            <p>Nenhuma tarefa pendente por aqui.</p>
+                            <span>Clique em <strong>Nova Tarefa</strong> acima para começar.</span>
+                        </div>
+                    <?php endif; ?>
+                </div>
             </div>
-        </div>
-        
-        <div class="card-column atrasados">
-            <h2 class="column-title">Atrasados</h2>
-            <hr class="title-divider">
 
-            <?php foreach ($tarefas_atrasadas as $tarefa): ?>
-                <div class="task-item">
-                    <div class="task-info">
-                        <span class="task-status-circle"></span>
-                        <div class="task-details">
-                            <p class="task-title"><?php echo htmlspecialchars($tarefa['TAREFA_TITULO']); ?></p>
-                            <span class="task-category"><?php echo htmlspecialchars($tarefa['CATE_DESCRICAO'] ?? 'Sem Categoria'); ?></span>
-                            <span class="task-date">
-                                <i class="far fa-calendar-alt"></i>
-                                <?php echo (new DateTime($tarefa['TAREFA_DATA_FIM']))->format('d/m/y'); ?>
-                            </span>
-                        </div>
+            <!-- COLUNA: TAREFAS ATRASADAS -->
+            <div class="card-column atrasados">
+                <div class="column-header">
+                    <div class="column-title-group">
+                        <span class="column-icon overdue"><i class="fas fa-exclamation-circle"></i></span>
+                        <h2 class="column-title">Atrasadas</h2>
                     </div>
-                        <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="complete-form">
-                        <input type="hidden" name="action" value="complete"> <input type="hidden" name="tarefa_id" value="<?php echo $tarefa['TAREFA_ID']; ?>">
-                        <button type="submit" class="complete-btn-submit" title="Finalizar Tarefa">
-                            <i class="fas fa-check-circle complete-icon"></i>
-                        </button>
-                    </form>
-                    <div class="task-actions">  
-                        <i class="fas fa-pencil-alt edit-icon edit-task-btn"
-                            data-id="<?php echo $tarefa['TAREFA_ID']; ?>"
-                            data-titulo="<?php echo htmlspecialchars($tarefa['TAREFA_TITULO']); ?>"
-                            data-descricao="<?php echo htmlspecialchars($tarefa['TAREFA_DESCRICAO']); ?>"
-                            data-categoria="<?php echo $tarefa['TAREFA_CATEGORIA']; ?>"
-                            data-datainicio="<?php echo substr($tarefa['TAREFA_DATA_INICIO'], 0, 10); ?>"
-                            data-datafim="<?php echo substr($tarefa['TAREFA_DATA_FIM'], 0, 10); ?>"> 
-                        </i> 
-                        
-                        <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="delete-form">
-                            <input type="hidden" name="action" value="delete">
-                            <input type="hidden" name="tarefa_id" value="<?php echo $tarefa['TAREFA_ID']; ?>">
-                            <button type="submit" class="delete-btn-submit">
-                                <i class="fas fa-times delete-icon"></i>
-                            </button>
-                        </form>
-                    </div>
+                    <span class="column-badge overdue"><?= $qtdAtrasadas ?></span>
                 </div>
-            <?php endforeach; ?>
 
-            <?php if (empty($tarefas_atrasadas)): ?>
-                <p class="empty-list-message">Nenhuma tarefa atrasada.</p>
-            <?php endif; ?>
+                <div class="task-list">
+                    <?php foreach ($tarefas_atrasadas as $tarefa): ?>
+                        <div class="task-item overdue-item">
+                            <div class="task-info">
+                                <span class="task-status-circle overdue"></span>
+                                <div class="task-details">
+                                    <p class="task-title"><?= htmlspecialchars($tarefa['TAREFA_TITULO']) ?></p>
+                                    <div class="task-meta">
+                                        <span class="task-category">
+                                            <i class="fas fa-tag"></i>
+                                            <?= htmlspecialchars($tarefa['CATE_DESCRICAO'] ?? 'Sem Categoria') ?>
+                                        </span>
+                                        <span class="task-date is-overdue">
+                                            <i class="far fa-calendar-times"></i>
+                                            <?= (new DateTime($tarefa['TAREFA_DATA_FIM']))->format('d/m/Y') ?>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="task-actions">
+                                <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="complete-form">
+                                    <input type="hidden" name="action" value="complete">
+                                    <input type="hidden" name="tarefa_id" value="<?= $tarefa['TAREFA_ID'] ?>">
+                                    <button type="submit" class="action-icon-btn complete-btn-submit" title="Finalizar Tarefa">
+                                        <i class="fas fa-check complete-icon"></i>
+                                    </button>
+                                </form>
+
+                                <button type="button" class="action-icon-btn edit-btn-wrapper edit-task-btn"
+                                    title="Editar Tarefa"
+                                    data-id="<?= $tarefa['TAREFA_ID'] ?>"
+                                    data-titulo="<?= htmlspecialchars($tarefa['TAREFA_TITULO']) ?>"
+                                    data-descricao="<?= htmlspecialchars($tarefa['TAREFA_DESCRICAO']) ?>"
+                                    data-categoria="<?= $tarefa['TAREFA_CATEGORIA'] ?>"
+                                    data-datainicio="<?= substr($tarefa['TAREFA_DATA_INICIO'], 0, 10) ?>"
+                                    data-datafim="<?= substr($tarefa['TAREFA_DATA_FIM'], 0, 10) ?>">
+                                    <i class="fas fa-pen edit-icon"></i>
+                                </button>
+
+                                <form action="<?= BASE_URL ?>/controller/TarefaController.php" method="POST" class="delete-form">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="tarefa_id" value="<?= $tarefa['TAREFA_ID'] ?>">
+                                    <button type="submit" class="action-icon-btn delete-btn-submit" title="Excluir Tarefa">
+                                        <i class="fas fa-trash-alt delete-icon"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+
+                    <?php if (empty($tarefas_atrasadas)): ?>
+                        <div class="empty-list-message">
+                            <i class="fas fa-check-circle"></i>
+                            <p>Tudo em dia!</p>
+                            <span>Nenhuma tarefa atrasada no momento.</span>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
         </div>
     </div>
 
 <?php
-    // --- 4. INCLUSÃO DOS MODAIS E FOOTER ---
     require_once __DIR__ . '/view/partials/modal/modalCategoria.php';
     require_once __DIR__ . '/view/partials/modal/modalTarefa.php';
     require_once __DIR__ . '/view/partials/footer.php';

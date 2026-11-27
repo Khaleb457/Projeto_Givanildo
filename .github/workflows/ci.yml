@@ -1,0 +1,51 @@
+name: CI - Docker Compose & PHP CRUD
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  validate-and-test:
+    name: Build, Lint e Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Validar sintaxe do Docker Compose
+        run: docker compose config --quiet
+
+      - name: Verificar sintaxe dos arquivos PHP
+        run: |
+          docker run --rm -v "$PWD":/app -w /app php:8.2-cli-alpine \
+            sh -c 'find . -name "*.php" -print0 | xargs -0 -n1 php -l'
+
+      - name: Build e inicialização dos contêineres
+        run: docker compose up --build -d
+
+      - name: Aguardar serviços ficarem prontos
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsSL http://localhost:8080 > /dev/null; then
+              echo "Aplicação respondeu com sucesso!"
+              break
+            fi
+            echo "Aguardando Nginx/PHP/MariaDB... ($i/30)"
+            sleep 2
+          done
+
+      - name: Smoke Test HTTP (Aplicação e phpMyAdmin)
+        run: |
+          docker compose ps
+          STATUS_APP=$(curl -s -o /dev/null -w "%{http_code}" -L http://localhost:8080)
+          STATUS_PMA=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081)
+          echo "HTTP App: $STATUS_APP | HTTP phpMyAdmin: $STATUS_PMA"
+          test "$STATUS_APP" -eq 200
+          test "$STATUS_PMA" -eq 200
+
+      - name: Encerrar e limpar contêineres
+        if: always()
+        run: docker compose down -v

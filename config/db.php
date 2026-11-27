@@ -2,15 +2,20 @@
 date_default_timezone_set('America/Sao_Paulo');
 
 class Database {
-    private $host = "localhost";
-    private $dbname = "givanildo";
-    private $username = "root";
-    private $password = "";
+    private $host;
+    private $dbname;
+    private $username;
+    private $password;
     private $pdo;
 
     public function __construct() {
+        $this->host = getenv('DB_HOST') ?: 'localhost';
+        $this->dbname = getenv('DB_NAME') ?: 'givanildo';
+        $this->username = getenv('DB_USER') ?: 'root';
+        $this->password = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+
         try {
-            $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset=utf8";
+            $dsn = "mysql:host={$this->host};dbname={$this->dbname};charset=utf8mb4";
             $this->pdo = new PDO($dsn, $this->username, $this->password, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
             ]);
@@ -24,7 +29,5 @@ class Database {
     }
 }
 
-define('BASE_URL', '/Projeto_Givanildo');
-
-
-?>
+$baseUrl = getenv('BASE_URL') !== false ? getenv('BASE_URL') : '/Projeto_Givanildo';
+define('BASE_URL', $baseUrl);
